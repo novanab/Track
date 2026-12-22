@@ -37,7 +37,7 @@ const Icons = {
   Calendar: (p) => <Icon {...p} path={<><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></>} />,
   FileText: (p) => <Icon {...p} path={<><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/></>} />,
   CheckCircle: (p) => <Icon {...p} path={<><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></>} />,
-  AlertCircle: (p) => <Icon {...p} path={<><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></>} />,
+  AlertCircle: (p) => <Icon {...p} path={<><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12.01" x2="12.01" y1="16" y2="16"/></>} />,
   ChevronDown: (p) => <Icon {...p} path={<polyline points="6 9 12 15 18 9"/>} />,
   ChevronUp: (p) => <Icon {...p} path={<polyline points="18 15 12 9 6 15"/>} />,
   Hash: (p) => <Icon {...p} path={<><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></>} />,
@@ -52,6 +52,7 @@ const Icons = {
 // KONSTANTA
 // ==========================================
 const BRAND_COLORS = ['#d97706', '#f59e0b', '#059669', '#6366f1', '#e11d48', '#0284c7', '#7c3aed', '#0d9488'];
+const DENOMINATIONS = [0.5, 1, 2, 3, 5, 10, 25, 50, 100];
 
 const SEED_OWNERS = ['Pribadi', 'Istri', 'Anak 1'];
 
@@ -70,7 +71,7 @@ const TX_TYPES = [
 ];
 
 // ==========================================
-// FUNGSI FORMATTER INDONESIA
+// FUNGSI FORMATTER & HELPER
 // ==========================================
 const formatRupiah = (amount) =>
   new Intl.NumberFormat('id-ID', {
@@ -80,10 +81,10 @@ const formatRupiah = (amount) =>
     maximumFractionDigits: 0,
   }).format(Number(amount) || 0);
 
-const formatRupiahShort = (amount) => {
+const formatRupiahShort = (amount, decimals = 1) => {
   const num = Number(amount) || 0;
-  if (Math.abs(num) >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(1)}M`;
-  if (Math.abs(num) >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}jt`;
+  if (Math.abs(num) >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(decimals)}M`;
+  if (Math.abs(num) >= 1_000_000) return `${(num / 1_000_000).toFixed(decimals)}jt`;
   if (Math.abs(num) >= 1_000) return `${(num / 1_000).toFixed(0)}rb`;
   return String(num);
 };
@@ -100,7 +101,25 @@ const formatDateIndo = (dateStr) => {
   }
 };
 
+const formatDateTimeShort = (isoStr) => {
+  if (!isoStr) return null;
+  try {
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return null;
+    const tgl = new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }).format(d);
+    const jam = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' }).format(d);
+    return `${tgl}, ${jam}`;
+  } catch {
+    return null;
+  }
+};
+
 const getTxTypeMeta = (typeId) => TX_TYPES.find((t) => t.id === typeId) || TX_TYPES[0];
+
+const getDenomByKey = (obj, w) => {
+  if (!obj || typeof obj !== 'object') return undefined;
+  return obj[w] ?? obj[String(w)];
+};
 
 const csvEscape = (value) => {
   const str = String(value ?? '');
@@ -330,13 +349,65 @@ export default function App() {
     }
   }, [privacyMode]);
 
+  const [expandedPriceBrand, setExpandedPriceBrand] = useState(null);
+  const [denominationPrices, setDenominationPrices] = useState(() => {
+    try {
+      const raw = localStorage.getItem('catat_emas_denom_prices');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [denominationBuybackPrices, setDenominationBuybackPrices] = useState(() => {
+    try {
+      const raw = localStorage.getItem('catat_emas_denom_buyback_prices');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const persistDenominations = useCallback((nextMap) => {
+    try {
+      localStorage.setItem('catat_emas_denom_prices', JSON.stringify(nextMap));
+    } catch {
+      // Abaikan jika storage tidak tersedia
+    }
+  }, []);
+
+  const persistBuybackDenominations = useCallback((nextMap) => {
+    try {
+      localStorage.setItem('catat_emas_denom_buyback_prices', JSON.stringify(nextMap));
+    } catch {
+      // Abaikan jika storage tidak tersedia
+    }
+  }, []);
+
+  useEffect(() => {
+    persistDenominations(denominationPrices);
+  }, [denominationPrices, persistDenominations]);
+
+  useEffect(() => {
+    persistBuybackDenominations(denominationBuybackPrices);
+  }, [denominationBuybackPrices, persistBuybackDenominations]);
+
+  const [editingPriceBrand, setEditingPriceBrand] = useState(null);
+  const [editSellPrice, setEditSellPrice] = useState('0');
+  const [editBuybackPrice, setEditBuybackPrice] = useState('0');
+  const [editDenoms, setEditDenoms] = useState({});
+  const [editDenomSources, setEditDenomSources] = useState({});
+  const [editBuybackDenoms, setEditBuybackDenoms] = useState({});
+  const [editBuybackDenomSources, setEditBuybackDenomSources] = useState({});
+  const [savingPriceModal, setSavingPriceModal] = useState(false);
+
   const displayRupiah = useCallback(
     (amount) => (privacyMode ? 'Rp••••••' : formatRupiah(amount)),
     [privacyMode]
   );
 
   const displayRupiahShort = useCallback(
-    (amount) => (privacyMode ? '•••' : formatRupiahShort(amount)),
+    (amount, decimals = 1) => (privacyMode ? '•••' : formatRupiahShort(amount, decimals)),
     [privacyMode]
   );
 
@@ -472,6 +543,7 @@ export default function App() {
         priceMap[b.id] = {
           sell_price: Number(found?.sell_price) || 0,
           buyback_price: Number(found?.buyback_price) || 0,
+          updated_at: found?.updated_at || null,
         };
       });
 
@@ -502,6 +574,20 @@ export default function App() {
     }
   }, [session?.user?.id, loadUserData]);
 
+  const latestPriceUpdatedAt = useMemo(() => {
+    let latestMs = 0;
+    let latestIso = null;
+    Object.values(prices).forEach((p) => {
+      if (!p?.updated_at) return;
+      const ms = new Date(p.updated_at).getTime();
+      if (!Number.isNaN(ms) && ms > latestMs) {
+        latestMs = ms;
+        latestIso = p.updated_at;
+      }
+    });
+    return latestIso;
+  }, [prices]);
+
   const getOwnerName = useCallback(
     (ownerId) => owners.find((o) => o.id === ownerId)?.name || 'Tanpa Pemilik',
     [owners]
@@ -517,6 +603,28 @@ export default function App() {
         is_serialized: false,
       },
     [brands]
+  );
+
+  const getItemBuybackValue = useCallback(
+    (item) => {
+      const w = Number(item.weight_gram) || 0;
+      if (w <= 0) return 0;
+
+      const brand = brands.find((b) => b.id === item.brand_id);
+      const fallbackBuybackPerGram = Number(prices[item.brand_id]?.buyback_price) || 0;
+
+      if (brand?.is_serialized) {
+        const savedById = denominationBuybackPrices[item.brand_id] || {};
+        const savedByCode = denominationBuybackPrices[brand.code] || {};
+        const exactDenomBuyback = Number(getDenomByKey(savedById, w) ?? getDenomByKey(savedByCode, w));
+        if (Number.isFinite(exactDenomBuyback) && exactDenomBuyback > 0) {
+          return exactDenomBuyback;
+        }
+      }
+
+      return w * fallbackBuybackPerGram;
+    },
+    [brands, prices, denominationBuybackPrices]
   );
 
   const brandMetaForm = getBrandMeta(formBrandId);
@@ -578,9 +686,13 @@ export default function App() {
     const heldItems = scopedItems.filter((it) => it.status === 'HELD');
     const byBrandWeight = {};
     const byBrandCount = {};
+    const byBrandBuybackValue = {};
+    const byBrandPurchasedBuybackValue = {};
     brands.forEach((b) => {
       byBrandWeight[b.id] = 0;
       byBrandCount[b.id] = 0;
+      byBrandBuybackValue[b.id] = 0;
+      byBrandPurchasedBuybackValue[b.id] = 0;
     });
 
     let heldPhysicalCost = 0;
@@ -589,11 +701,19 @@ export default function App() {
 
     heldItems.forEach((it) => {
       const w = Number(it.weight_gram) || 0;
+      const cost = Number(it.acquisition_cost) || 0;
+      const itemBuyback = getItemBuybackValue(it);
+
       byBrandWeight[it.brand_id] = (byBrandWeight[it.brand_id] || 0) + w;
       byBrandCount[it.brand_id] = (byBrandCount[it.brand_id] || 0) + 1;
+      byBrandBuybackValue[it.brand_id] = (byBrandBuybackValue[it.brand_id] || 0) + itemBuyback;
+      if (cost > 0) {
+        byBrandPurchasedBuybackValue[it.brand_id] = (byBrandPurchasedBuybackValue[it.brand_id] || 0) + itemBuyback;
+      }
+
       heldPhysicalWeight += w;
-      heldPhysicalCost += Number(it.acquisition_cost) || 0;
-      if ((Number(it.acquisition_cost) || 0) === 0) giftWeight += w;
+      heldPhysicalCost += cost;
+      if (cost === 0) giftWeight += w;
       if (!oldestInDate || it.acquired_date < oldestInDate) oldestInDate = it.acquired_date;
     });
 
@@ -627,23 +747,24 @@ export default function App() {
     const totalPurchasedCost = heldPhysicalCost + bulkCost;
 
     let liquidationValue = 0;
+    let zakatLiquidationValue = 0;
     let purchasedBuybackValue = 0;
 
     const brandBreakdown = brands.map((b) => {
       const weight = Math.max(0, byBrandWeight[b.id] || 0);
       const buybackPrice = Number(prices[b.id]?.buyback_price) || 0;
-      const value = weight * buybackPrice;
-      liquidationValue += value;
+      const gramValue = weight * buybackPrice;
+      zakatLiquidationValue += gramValue;
 
+      let value = gramValue;
       if (b.is_serialized) {
-        const boughtW = heldItems
-          .filter((it) => it.brand_id === b.id && (Number(it.acquisition_cost) || 0) > 0)
-          .reduce((s, it) => s + (Number(it.weight_gram) || 0), 0);
-        purchasedBuybackValue += boughtW * buybackPrice;
+        value = byBrandBuybackValue[b.id] || 0;
+        purchasedBuybackValue += byBrandPurchasedBuybackValue[b.id] || 0;
       } else {
-        purchasedBuybackValue += weight * buybackPrice;
+        purchasedBuybackValue += gramValue;
       }
 
+      liquidationValue += value;
       return { ...b, weight, pieceCount: byBrandCount[b.id] || 0, buybackPrice, value };
     });
 
@@ -659,45 +780,78 @@ export default function App() {
       ageDays = Math.max(0, Math.floor((new Date() - new Date(oldestInDate)) / (1000 * 60 * 60 * 24)));
     }
     const meetsHaul = ageDays >= 365;
-    const estimatedZakat = liquidationValue * 0.025;
+    const estimatedZakat = zakatLiquidationValue * 0.025;
 
     return {
       netWeight, giftWeight, avgBuyPrice, liquidationValue, totalPurchasedCost,
       unrealizedPL: purchasedPL, unrealizedPLPercent: purchasedPLPercent,
       brandBreakdown, nisabProgress, meetsNisab, ageDays, meetsHaul, oldestInDate, estimatedZakat, NISAB_GRAM,
     };
-  }, [scopedTransactions, scopedItems, prices, brands]);
+  }, [scopedTransactions, scopedItems, prices, brands, getItemBuybackValue]);
 
   const trendData = useMemo(() => {
     if (scopedTransactions.length === 0) return [];
     const sorted = [...scopedTransactions].sort((a, b) => a.tx_date.localeCompare(b.tx_date));
     let runningCost = 0;
-    const runningBrandWeight = {};
-    brands.forEach((b) => (runningBrandWeight[b.id] = 0));
+    const runningBulkWeight = {};
+    const runningHeldItems = [];
+    brands.forEach((b) => (runningBulkWeight[b.id] = 0));
 
     return sorted.map((tx) => {
+      const bMeta = brands.find((b) => b.id === tx.brand_id);
       const w = Number(tx.weight_gram) || 0;
       const amt = Number(tx.total_amount) || 0;
-      if (tx.tx_type === 'BUY') {
+
+      if (bMeta?.is_serialized) {
+        if (tx.tx_type === 'BUY' || tx.tx_type === 'GIFT_IN') {
+          if (tx.tx_type === 'BUY') runningCost += amt;
+          const txPieces = goldItems.filter((it) => it.in_tx_id === tx.id);
+          if (txPieces.length > 0) {
+            runningHeldItems.push(...txPieces);
+          } else {
+            runningHeldItems.push({ id: tx.id, brand_id: tx.brand_id, weight_gram: w });
+          }
+        } else {
+          if (tx.tx_type === 'SELL') runningCost = Math.max(0, runningCost - amt);
+          const outIds = new Set(goldItems.filter((it) => it.out_tx_id === tx.id).map((it) => it.id));
+          if (outIds.size > 0) {
+            for (let i = runningHeldItems.length - 1; i >= 0; i--) {
+              if (outIds.has(runningHeldItems[i].id)) runningHeldItems.splice(i, 1);
+            }
+          } else {
+            let rem = w;
+            for (let i = runningHeldItems.length - 1; i >= 0 && rem > 0; i--) {
+              if (runningHeldItems[i].brand_id === tx.brand_id) {
+                rem -= Number(runningHeldItems[i].weight_gram) || 0;
+                runningHeldItems.splice(i, 1);
+              }
+            }
+          }
+        }
+      } else if (tx.tx_type === 'BUY') {
         runningCost += amt;
-        runningBrandWeight[tx.brand_id] = (runningBrandWeight[tx.brand_id] || 0) + w;
+        runningBulkWeight[tx.brand_id] = (runningBulkWeight[tx.brand_id] || 0) + w;
       } else if (tx.tx_type === 'GIFT_IN') {
-        runningBrandWeight[tx.brand_id] = (runningBrandWeight[tx.brand_id] || 0) + w;
+        runningBulkWeight[tx.brand_id] = (runningBulkWeight[tx.brand_id] || 0) + w;
       } else if (tx.tx_type === 'SELL') {
         runningCost = Math.max(0, runningCost - amt);
-        runningBrandWeight[tx.brand_id] = Math.max(0, (runningBrandWeight[tx.brand_id] || 0) - w);
+        runningBulkWeight[tx.brand_id] = Math.max(0, (runningBulkWeight[tx.brand_id] || 0) - w);
       } else {
-        runningBrandWeight[tx.brand_id] = Math.max(0, (runningBrandWeight[tx.brand_id] || 0) - w);
+        runningBulkWeight[tx.brand_id] = Math.max(0, (runningBulkWeight[tx.brand_id] || 0) - w);
       }
 
       let estBuyback = 0;
-      Object.keys(runningBrandWeight).forEach((bId) => {
-        estBuyback += (runningBrandWeight[bId] || 0) * (Number(prices[bId]?.buyback_price) || 0);
+      runningHeldItems.forEach((it) => {
+        estBuyback += getItemBuybackValue(it);
       });
+      Object.keys(runningBulkWeight).forEach((bId) => {
+        estBuyback += (runningBulkWeight[bId] || 0) * (Number(prices[bId]?.buyback_price) || 0);
+      });
+
       const label = new Date(tx.tx_date).toLocaleDateString('id-ID', { month: 'short', year: '2-digit' });
       return { date: tx.tx_date, label, modal: Math.round(runningCost), nilaiBuyback: Math.round(estBuyback) };
     });
-  }, [scopedTransactions, prices, brands]);
+  }, [scopedTransactions, goldItems, prices, brands, getItemBuybackValue]);
 
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -726,26 +880,12 @@ export default function App() {
       });
   }, [transactions, goldItems, filterOwnerId, filterBrandId, filterType, searchQuery, getOwnerName, getBrandMeta]);
 
-  // ==========================================
-  // HANDLER EKSPOR CSV
-  // ==========================================
   const handleExportCSV = () => {
     if (filteredTransactions.length === 0) {
       return showToast('Tidak ada data transaksi untuk diekspor.', 'error');
     }
 
-    const headers = [
-      'Tanggal',
-      'Tipe',
-      'Brand',
-      'Pemilik',
-      'Berat (gr)',
-      'Harga/gr (Rp)',
-      'Total (Rp)',
-      'No. Seri',
-      'Catatan',
-    ];
-
+    const headers = ['Tanggal', 'Tipe', 'Brand', 'Pemilik', 'Berat (gr)', 'Harga/gr (Rp)', 'Total (Rp)', 'No. Seri', 'Catatan'];
     const rows = filteredTransactions.map((tx) => {
       const serials = goldItems
         .filter((it) => it.in_tx_id === tx.id || it.out_tx_id === tx.id)
@@ -784,14 +924,13 @@ export default function App() {
     showToast(`${filteredTransactions.length} transaksi diekspor ke CSV.`);
   };
 
-  const getBulkBalanceForOwner = (brandId, ownerId) => {
-    return transactions
+  const getBulkBalanceForOwner = (brandId, ownerId) =>
+    transactions
       .filter((tx) => tx.brand_id === brandId && tx.owner_id === ownerId)
       .reduce((acc, tx) => {
         const w = Number(tx.weight_gram) || 0;
         return tx.tx_type === 'BUY' || tx.tx_type === 'GIFT_IN' ? acc + w : acc - w;
       }, 0);
-  };
 
   // ==========================================
   // HANDLER SUPABASE: PEMILIK
@@ -848,9 +987,7 @@ export default function App() {
 
   const handleDeleteOwner = async (ownerId) => {
     const target = owners.find((o) => o.id === ownerId);
-    if (owners.length <= 1) {
-      return setManageOwnerError('Minimal harus ada 1 nama pemilik.');
-    }
+    if (owners.length <= 1) return setManageOwnerError('Minimal harus ada 1 nama pemilik.');
     if (getOwnerUsage(ownerId).hasData) {
       return setManageOwnerError(`"${target?.name}" masih memiliki catatan emas/transaksi, hanya bisa diedit.`);
     }
@@ -871,9 +1008,7 @@ export default function App() {
   // ==========================================
   const handleAddBrand = async () => {
     const trimmed = newBrandName.trim();
-    if (!trimmed) {
-      return setManageBrandError('Nama brand tidak boleh kosong.');
-    }
+    if (!trimmed) return setManageBrandError('Nama brand tidak boleh kosong.');
     if (brands.some((b) => b.label.toLowerCase() === trimmed.toLowerCase())) {
       return setManageBrandError(`Brand "${trimmed}" sudah ada.`);
     }
@@ -906,7 +1041,10 @@ export default function App() {
     });
 
     setBrands((prev) => [...prev, brandData]);
-    setPrices((prev) => ({ ...prev, [brandData.id]: { sell_price: 0, buyback_price: 0 } }));
+    setPrices((prev) => ({
+      ...prev,
+      [brandData.id]: { sell_price: 0, buyback_price: 0, updated_at: null },
+    }));
     setNewBrandName('');
     setNewBrandSerialized(true);
     setManageBrandError('');
@@ -1169,10 +1307,7 @@ export default function App() {
             return showToast('Hapus dulu transaksi jual/hadiah keluar terkait keping ini.', 'error');
           }
         } else {
-          await supabase
-            .from('gold_items')
-            .update({ status: 'HELD', out_tx_id: null })
-            .eq('out_tx_id', id);
+          await supabase.from('gold_items').update({ status: 'HELD', out_tx_id: null }).eq('out_tx_id', id);
         }
       }
 
@@ -1238,25 +1373,16 @@ export default function App() {
 
       for (const itemId of editedIds) {
         const sn = (editSerials[itemId] || '').trim().toUpperCase();
-        await supabase
-          .from('gold_items')
-          .update({ owner_id: editOwnerId, serial_number: sn })
-          .eq('id', itemId);
+        await supabase.from('gold_items').update({ owner_id: editOwnerId, serial_number: sn }).eq('id', itemId);
       }
 
       setTransactions((prev) =>
-        prev.map((tx) =>
-          tx.id === editingTx.id ? { ...tx, notes: editNotes.trim(), owner_id: editOwnerId } : tx
-        )
+        prev.map((tx) => (tx.id === editingTx.id ? { ...tx, notes: editNotes.trim(), owner_id: editOwnerId } : tx))
       );
       setGoldItems((prev) =>
         prev.map((it) =>
           it.in_tx_id === editingTx.id
-            ? {
-                ...it,
-                owner_id: editOwnerId,
-                serial_number: (editSerials[it.id] ?? it.serial_number).trim().toUpperCase(),
-              }
+            ? { ...it, owner_id: editOwnerId, serial_number: (editSerials[it.id] ?? it.serial_number).trim().toUpperCase() }
             : it
         )
       );
@@ -1267,30 +1393,169 @@ export default function App() {
     }
   };
 
-  const handlePriceChange = (brandId, field, value) => {
-    const numeric = parseFloat(value);
-    setPrices((prev) => ({
-      ...prev,
-      [brandId]: { ...prev[brandId], [field]: isNaN(numeric) ? 0 : numeric },
-    }));
+  // ==========================================
+  // HANDLER HARGA (TABEL + MODAL EDIT)
+  // ==========================================
+  const openEditPriceModal = (brand) => {
+    const current = prices[brand.id] || { sell_price: 0, buyback_price: 0 };
+    const sell = Number(current.sell_price) || 0;
+    const buyback = Number(current.buyback_price) || 0;
+    const savedById = denominationPrices[brand.id] || {};
+    const savedByCode = denominationPrices[brand.code] || {};
+    const savedBbById = denominationBuybackPrices[brand.id] || {};
+    const savedBbByCode = denominationBuybackPrices[brand.code] || {};
+
+    const initialDenoms = {};
+    const initialSources = {};
+    const initialBbDenoms = {};
+    const initialBbSources = {};
+
+    DENOMINATIONS.forEach((w) => {
+      if (w === 1) {
+        initialDenoms[w] = sell > 0 ? sell : '';
+        initialSources[w] = sell > 0 ? 'api' : 'empty';
+        initialBbDenoms[w] = buyback > 0 ? buyback : '';
+        initialBbSources[w] = buyback > 0 ? 'api' : 'empty';
+        return;
+      }
+      const rawSaved = getDenomByKey(savedById, w) ?? getDenomByKey(savedByCode, w);
+      const savedVal = Number(rawSaved);
+      if (Number.isFinite(savedVal) && savedVal > 0) {
+        initialDenoms[w] = savedVal;
+        initialSources[w] = 'api';
+      } else if (sell > 0) {
+        initialDenoms[w] = Math.round(sell * w);
+        initialSources[w] = 'est';
+      } else {
+        initialDenoms[w] = '';
+        initialSources[w] = 'empty';
+      }
+
+      const rawBbSaved = getDenomByKey(savedBbById, w) ?? getDenomByKey(savedBbByCode, w);
+      const savedBbVal = Number(rawBbSaved);
+      if (Number.isFinite(savedBbVal) && savedBbVal > 0) {
+        initialBbDenoms[w] = savedBbVal;
+        initialBbSources[w] = 'api';
+      } else if (buyback > 0) {
+        initialBbDenoms[w] = Math.round(buyback * w);
+        initialBbSources[w] = 'est';
+      } else {
+        initialBbDenoms[w] = '';
+        initialBbSources[w] = 'empty';
+      }
+    });
+
+    setEditingPriceBrand(brand);
+    setEditSellPrice(String(current.sell_price ?? 0));
+    setEditBuybackPrice(String(current.buyback_price ?? 0));
+    setEditDenoms(initialDenoms);
+    setEditDenomSources(initialSources);
+    setEditBuybackDenoms(initialBbDenoms);
+    setEditBuybackDenomSources(initialBbSources);
   };
 
-  const handlePriceSave = async (brandId) => {
-    const entry = prices[brandId] || { sell_price: 0, buyback_price: 0 };
-    const { error } = await supabase.from('gold_prices').upsert(
-      {
-        user_id: session.user.id,
-        brand_id: brandId,
-        sell_price: entry.sell_price || 0,
-        buyback_price: entry.buyback_price || 0,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id,brand_id' }
-    );
-    if (error) {
-      showToast(`Gagal simpan harga: ${error.message}`, 'error');
-    } else {
-      showToast(`Harga ${getBrandMeta(brandId).label} disimpan.`);
+  const handleResetDenomsToEstimate = () => {
+    const sell = Math.max(0, Number(editSellPrice) || 0);
+    const buyback = Math.max(0, Number(editBuybackPrice) || 0);
+    const nextDenoms = {};
+    const nextSources = {};
+    const nextBbDenoms = {};
+    const nextBbSources = {};
+
+    DENOMINATIONS.forEach((w) => {
+      if (sell > 0) {
+        nextDenoms[w] = w === 1 ? sell : Math.round(sell * w);
+        nextSources[w] = w === 1 ? 'api' : 'est';
+      } else {
+        nextDenoms[w] = '';
+        nextSources[w] = 'empty';
+      }
+
+      if (buyback > 0) {
+        nextBbDenoms[w] = w === 1 ? buyback : Math.round(buyback * w);
+        nextBbSources[w] = w === 1 ? 'api' : 'est';
+      } else {
+        nextBbDenoms[w] = '';
+        nextBbSources[w] = 'empty';
+      }
+    });
+
+    setEditDenoms(nextDenoms);
+    setEditDenomSources(nextSources);
+    setEditBuybackDenoms(nextBbDenoms);
+    setEditBuybackDenomSources(nextBbSources);
+  };
+
+  const handleSavePriceModal = async (e) => {
+    e.preventDefault();
+    if (!editingPriceBrand || savingPriceModal) return;
+
+    const sellVal = Math.max(0, Number(editSellPrice) || 0);
+    const buybackVal = Math.max(0, Number(editBuybackPrice) || 0);
+    const nowIso = new Date().toISOString();
+
+    setSavingPriceModal(true);
+    try {
+      const { error } = await supabase.from('gold_prices').upsert(
+        {
+          user_id: session.user.id,
+          brand_id: editingPriceBrand.id,
+          sell_price: sellVal,
+          buyback_price: buybackVal,
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id,brand_id' }
+      );
+      if (error) throw error;
+
+      setPrices((prev) => ({
+        ...prev,
+        [editingPriceBrand.id]: {
+          sell_price: sellVal,
+          buyback_price: buybackVal,
+          updated_at: nowIso,
+        },
+      }));
+
+      if (editingPriceBrand.is_serialized) {
+        const cleanedDenoms = {};
+        const cleanedBbDenoms = {};
+        DENOMINATIONS.forEach((w) => {
+          if (w === 1) {
+            if (sellVal > 0) cleanedDenoms[1] = sellVal;
+            if (buybackVal > 0) cleanedBbDenoms[1] = buybackVal;
+            return;
+          }
+          const source = editDenomSources[w];
+          const raw = Number(editDenoms[w]);
+          if ((source === 'api' || source === 'manual') && Number.isFinite(raw) && raw > 0) {
+            cleanedDenoms[w] = raw;
+          }
+
+          const bbSource = editBuybackDenomSources[w];
+          const bbRaw = Number(editBuybackDenoms[w]);
+          if ((bbSource === 'api' || bbSource === 'manual') && Number.isFinite(bbRaw) && bbRaw > 0) {
+            cleanedBbDenoms[w] = bbRaw;
+          }
+        });
+        setDenominationPrices((prev) => {
+          const next = { ...prev, [editingPriceBrand.id]: cleanedDenoms };
+          persistDenominations(next);
+          return next;
+        });
+        setDenominationBuybackPrices((prev) => {
+          const next = { ...prev, [editingPriceBrand.id]: cleanedBbDenoms };
+          persistBuybackDenominations(next);
+          return next;
+        });
+      }
+
+      setEditingPriceBrand(null);
+      showToast(`Harga ${editingPriceBrand.label} disimpan.`);
+    } catch (err) {
+      showToast(`Gagal simpan harga: ${err.message}`, 'error');
+    } finally {
+      setSavingPriceModal(false);
     }
   };
 
@@ -1300,11 +1565,62 @@ export default function App() {
       const { data, error } = await supabase.functions.invoke('sync-gold-prices');
       if (error) throw error;
       await loadUserData(session.user.id);
-      const failed = (data?.results || []).filter((r) => !r.ok);
+
+      const results = Array.isArray(data?.results) ? data.results : [];
+      const topLevelDenoms =
+        data?.denominations && typeof data.denominations === 'object' ? data.denominations : {};
+      const topLevelBuybackDenoms =
+        data?.buybackDenominations && typeof data.buybackDenominations === 'object'
+          ? data.buybackDenominations
+          : {};
+
+      setDenominationPrices((prev) => {
+        const next = { ...prev };
+        brands.forEach((b) => {
+          const resultItem = results.find((r) => r?.appCode === b.code);
+          const incoming =
+            topLevelDenoms[b.code] ||
+            topLevelDenoms[b.id] ||
+            resultItem?.denominations;
+          if (!incoming || typeof incoming !== 'object') return;
+
+          const merged = { ...(next[b.id] || {}) };
+          DENOMINATIONS.forEach((w) => {
+            const val = incoming[w] ?? incoming[String(w)];
+            if (Number(val) > 0) merged[w] = Number(val);
+          });
+          next[b.id] = merged;
+        });
+        persistDenominations(next);
+        return next;
+      });
+
+      setDenominationBuybackPrices((prev) => {
+        const next = { ...prev };
+        brands.forEach((b) => {
+          const resultItem = results.find((r) => r?.appCode === b.code);
+          const incoming =
+            topLevelBuybackDenoms[b.code] ||
+            topLevelBuybackDenoms[b.id] ||
+            resultItem?.buybackDenominations;
+          if (!incoming || typeof incoming !== 'object') return;
+
+          const merged = { ...(next[b.id] || {}) };
+          DENOMINATIONS.forEach((w) => {
+            const val = incoming[w] ?? incoming[String(w)];
+            if (Number(val) > 0) merged[w] = Number(val);
+          });
+          next[b.id] = merged;
+        });
+        persistBuybackDenominations(next);
+        return next;
+      });
+
+      const failed = results.filter((r) => !r.ok);
       if (failed.length > 0) {
         showToast(`Sebagian brand gagal sync (${failed.map((f) => f.appCode).join(', ')}).`, 'error');
       } else {
-        showToast('Harga emas berhasil disinkronkan dari API.');
+        showToast('Harga emas & pecahan berhasil disinkronkan.');
       }
     } catch (err) {
       showToast(`Gagal sinkronisasi harga: ${err.message}`, 'error');
@@ -1341,6 +1657,7 @@ export default function App() {
   }
 
   const isProfit = portfolioStats.unrealizedPL >= 0;
+  const formattedLatestUpdate = formatDateTimeShort(latestPriceUpdatedAt);
 
   const OwnerFilterBar = () => (
     <div className="flex items-center gap-1.5 min-w-0">
@@ -1389,7 +1706,7 @@ export default function App() {
           </div>
         )}
 
-        {/* TOP BAR TETAP (HEADER + FILTER PEMILIK) */}
+        {/* TOP BAR TETAP */}
         <div className="shrink-0 bg-white border-b border-slate-200/80 z-20">
           <header className="px-5 safe-top pb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1431,7 +1748,7 @@ export default function App() {
           )}
         </div>
 
-        {/* KONTEN UTAMA SAJA YANG BOLEH SCROLL VERTIKAL */}
+        {/* KONTEN UTAMA */}
         <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain px-4 pt-4 pb-6 space-y-4">
           {dataLoading ? (
             <div className="py-20 text-center text-xs font-semibold text-slate-500">
@@ -1445,7 +1762,14 @@ export default function App() {
                     <p className="text-xs text-slate-400 font-medium mb-1">
                       Estimasi Nilai Buyback {filterOwnerId !== 'ALL' ? `(${getOwnerName(filterOwnerId)})` : '(Semua Pemilik)'}
                     </p>
-                    <div className="text-2xl font-bold tracking-tight mb-3">{displayRupiah(portfolioStats.liquidationValue)}</div>
+                    <div className="text-2xl font-bold tracking-tight mb-1.5">{displayRupiah(portfolioStats.liquidationValue)}</div>
+                    <p className="text-[11px] text-slate-400 mb-3">
+                      Modal / pembelian:{' '}
+                      <span className="text-slate-200 font-semibold">{displayRupiah(portfolioStats.totalPurchasedCost)}</span>
+                      {portfolioStats.giftWeight > 0 && (
+                        <span className="text-amber-300/90"> • hadiah 0 modal</span>
+                      )}
+                    </p>
                     <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                       <div>
                         <p className="text-[10px] text-slate-400 uppercase tracking-wider">Untung / Rugi (Murni Beli)</p>
@@ -1482,7 +1806,7 @@ export default function App() {
                     <div className="flex items-center justify-between mb-2">
                       <div>
                         <h2 className="text-sm font-bold text-slate-900">Tren Portofolio</h2>
-                        <p className="text-[11px] text-slate-500">Modal disetor vs nilai buyback</p>
+                        <p className="text-[11px] text-slate-500">Modal disetor vs nilai buyback (per keping)</p>
                       </div>
                       <div className="flex items-center gap-3 text-[10px] font-medium shrink-0">
                         <span className="flex items-center gap-1 text-slate-600"><span className="w-2 h-2 rounded-full bg-slate-400" /> Modal</span>
@@ -1531,27 +1855,47 @@ export default function App() {
                             </div>
 
                             {isExpanded && item.is_serialized && (
-                              <div className="mt-1.5 ml-5 space-y-1.5 bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+                              <div className="mt-1.5 ml-5 space-y-2 bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
                                 {heldList.length === 0 ? (
                                   <p className="text-[11px] text-slate-400">Tidak ada keping aktif.</p>
                                 ) : (
-                                  heldList.map((it) => (
-                                    <div key={it.id} className="flex items-center justify-between text-[11px] gap-2">
-                                      <div className="flex items-center gap-1.5 min-w-0">
-                                        <span className="font-mono font-semibold text-slate-700 flex items-center gap-1 truncate">
-                                          <Icons.Hash size={10} className="text-slate-400 shrink-0" />
-                                          {it.serial_number || 'Tanpa No. Seri'}
-                                        </span>
-                                        <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 shrink-0">
-                                          {getOwnerName(it.owner_id)}
-                                        </span>
+                                  heldList.map((it) => {
+                                    const cost = Number(it.acquisition_cost) || 0;
+                                    const currentBb = getItemBuybackValue(it);
+                                    const itemPL = cost > 0 ? currentBb - cost : null;
+
+                                    return (
+                                      <div key={it.id} className="pb-1.5 last:pb-0 border-b border-slate-200/60 last:border-0 space-y-0.5">
+                                        <div className="flex items-center justify-between text-[11px] gap-2">
+                                          <div className="flex items-center gap-1.5 min-w-0">
+                                            <span className="font-mono font-semibold text-slate-700 flex items-center gap-1 truncate">
+                                              <Icons.Hash size={10} className="text-slate-400 shrink-0" />
+                                              {it.serial_number || 'Tanpa No. Seri'}
+                                            </span>
+                                            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 shrink-0">
+                                              {getOwnerName(it.owner_id)}
+                                            </span>
+                                          </div>
+                                          <span className="text-slate-700 font-semibold shrink-0">
+                                            {formatGram(it.weight_gram)} gr • {displayRupiahShort(currentBb)}
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center justify-between text-[10px] text-slate-400 pl-3.5">
+                                          {cost > 0 ? (
+                                            <span>
+                                              Modal {displayRupiahShort(cost)}{' '}
+                                              <span className={`font-semibold ${itemPL >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                                ({itemPL >= 0 ? '+' : ''}{displayRupiahShort(itemPL)})
+                                              </span>
+                                            </span>
+                                          ) : (
+                                            <span className="text-amber-600 font-medium">Hadiah (0 modal)</span>
+                                          )}
+                                          <span>{formatDateIndo(it.acquired_date)}</span>
+                                        </div>
                                       </div>
-                                      <span className="text-slate-600 font-semibold shrink-0">
-                                        {formatGram(it.weight_gram)} gr
-                                        {Number(it.acquisition_cost) === 0 && <span className="ml-1 text-[9px] text-amber-600">(Hadiah)</span>}
-                                      </span>
-                                    </div>
-                                  ))
+                                    );
+                                  })
                                 )}
                               </div>
                             )}
@@ -1705,7 +2049,7 @@ export default function App() {
                       <div>
                         <p className="text-[11px] text-slate-500">Estimasi Zakat (2,5%)</p>
                         <p className="text-sm font-bold text-slate-900 mt-0.5">{portfolioStats.meetsNisab && portfolioStats.meetsHaul ? displayRupiah(portfolioStats.estimatedZakat) : (privacyMode ? 'Rp••••••' : 'Rp 0')}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">Nilai penuh: {displayRupiahShort(portfolioStats.estimatedZakat)}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">Nilai penuh (gramasi): {displayRupiahShort(portfolioStats.estimatedZakat)}</p>
                       </div>
                     </div>
                   </div>
@@ -1723,70 +2067,189 @@ export default function App() {
               {activeTab === 'harga' && (
                 <>
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-bold text-slate-900">Harga Emas</h2>
-                      <p className="text-xs text-slate-500">Ubah harga lalu klik Simpan agar tersinkron ke database.</p>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold text-slate-900">Harga Emas</h2>
+                      <p className="text-[11px] text-slate-500">Klik merek Seri untuk lihat tabel pecahan</p>
+                      {formattedLatestUpdate && (
+                        <p className="text-[10px] text-slate-400 font-medium mt-0.5 flex items-center gap-1">
+                          <Icons.Calendar size={10} className="shrink-0" />
+                          <span>Update terakhir: {formattedLatestUpdate}</span>
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={handleSyncPricesFromApi}
                         disabled={syncingPrices}
-                        className="px-2.5 py-1.5 rounded-full text-[10px] font-bold bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white"
+                        className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white"
                       >
                         {syncingPrices ? 'Sync...' : 'Sync API'}
                       </button>
                       <button
                         onClick={openManageBrands}
-                        className="px-2.5 py-1.5 rounded-full text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1"
                       >
                         <Icons.Edit size={11} /> Kelola
                       </button>
                     </div>
                   </div>
-                  <div className="space-y-3">
-                    {brands.map((b) => (
-                      <div key={b.id} className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: b.color }} />
-                            <h3 className="text-sm font-bold text-slate-900 truncate">{b.label}</h3>
-                          </div>
-                          <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 shrink-0">
-                            {b.is_serialized ? 'No. Seri' : 'Saldo Gram'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="text-[11px] font-medium text-slate-500 block mb-1">Harga Jual (Rp/gr)</label>
-                            <input
-                              type="number"
-                              value={prices[b.id]?.sell_price ?? 0}
-                              onChange={(e) => handlePriceChange(b.id, 'sell_price', e.target.value)}
-                              className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
-                            />
-                            <p className="text-[10px] text-slate-400 mt-1">{displayRupiah(prices[b.id]?.sell_price ?? 0)}</p>
-                          </div>
-                          <div>
-                            <label className="text-[11px] font-medium text-slate-500 block mb-1">Harga Buyback (Rp/gr)</label>
-                            <input
-                              type="number"
-                              value={prices[b.id]?.buyback_price ?? 0}
-                              onChange={(e) => handlePriceChange(b.id, 'buyback_price', e.target.value)}
-                              className="w-full px-3 py-2 text-xs font-bold bg-emerald-50/50 border border-emerald-200 rounded-xl text-emerald-900"
-                            />
-                            <p className="text-[10px] text-emerald-700/80 mt-1">{displayRupiah(prices[b.id]?.buyback_price ?? 0)}</p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handlePriceSave(b.id)}
-                          className="w-full py-2 rounded-xl text-[11px] font-bold bg-slate-900 text-white hover:bg-slate-800 transition"
-                        >
-                          Simpan Harga {b.short_label}
-                        </button>
-                      </div>
-                    ))}
+
+                  <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+                    <table className="w-full table-fixed text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-100 bg-slate-50/80 text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+                          <th className="py-2.5 px-2 w-[27%]">Merek</th>
+                          <th className="py-2.5 px-1 text-right w-[21%]">Jual</th>
+                          <th className="py-2.5 px-1 text-right w-[21%]">Buyback</th>
+                          <th className="py-2.5 px-1 text-right w-[15%]">Spread</th>
+                          <th className="py-2.5 px-1.5 text-right w-[16%]">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {brands.map((b) => {
+                          const priceInfo = prices[b.id] || {};
+                          const sell = Number(priceInfo.sell_price) || 0;
+                          const buyback = Number(priceInfo.buyback_price) || 0;
+                          const brandUpdatedText = formatDateTimeShort(priceInfo.updated_at);
+                          const spreadPct = sell > 0 ? (((buyback - sell) / sell) * 100).toFixed(1) : '0.0';
+                          const savedDenoms = denominationPrices[b.id] || {};
+                          const savedBbDenoms = denominationBuybackPrices[b.id] || {};
+                          const denomCount = DENOMINATIONS.filter((w) => Number(savedDenoms[w]) > 0).length;
+                          const isExpanded = b.is_serialized && expandedPriceBrand === b.id;
+
+                          return (
+                            <React.Fragment key={b.id}>
+                              <tr className="text-[10px] hover:bg-slate-50/60">
+                                <td className="py-2.5 px-2 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => b.is_serialized && setExpandedPriceBrand(isExpanded ? null : b.id)}
+                                    className={`w-full text-left ${b.is_serialized ? 'cursor-pointer' : 'cursor-default'}`}
+                                  >
+                                    <div className="flex items-center gap-1 min-w-0">
+                                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: b.color }} />
+                                      <span className="font-bold text-slate-900 truncate">{b.short_label || b.label}</span>
+                                      {b.is_serialized && (
+                                        <span className="text-[8px] font-semibold px-1 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0">
+                                          {denomCount > 0 ? `${denomCount}/${DENOMINATIONS.length}` : 'Seri'}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {brandUpdatedText && (
+                                      <p className="text-[8px] text-slate-400 truncate mt-0.5 pl-3">
+                                        {brandUpdatedText}
+                                      </p>
+                                    )}
+                                  </button>
+                                </td>
+                                {isExpanded ? (
+                                  <td colSpan={3} className="py-2.5 px-1 text-right text-[9px] text-slate-400 italic">
+                                    Rincian pecahan di bawah ↓
+                                  </td>
+                                ) : (
+                                  <>
+                                    <td className="py-2.5 px-1 text-right font-semibold text-slate-800 whitespace-nowrap">
+                                      {displayRupiahShort(sell)}/gr
+                                    </td>
+                                    <td className="py-2.5 px-1 text-right font-bold text-emerald-700 whitespace-nowrap">
+                                      {displayRupiahShort(buyback)}/gr
+                                    </td>
+                                    <td className="py-2.5 px-1 text-right text-[9px] font-medium text-slate-500 whitespace-nowrap">
+                                      {spreadPct}%
+                                    </td>
+                                  </>
+                                )}
+                                <td className="py-2.5 px-1.5 text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditPriceModal(b)}
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg text-[9px] font-bold bg-slate-900 hover:bg-slate-800 text-white"
+                                  >
+                                    <Icons.Edit size={9} /> Edit
+                                  </button>
+                                </td>
+                              </tr>
+                              {isExpanded && (
+                                <tr className="bg-slate-50/80">
+                                  <td colSpan={5} className="px-2 py-2.5">
+                                    <div className="flex items-center justify-between gap-2 mb-2 text-[10px]">
+                                      <span className="font-bold text-slate-700 truncate">
+                                        {b.label} • API {denomCount}/{DENOMINATIONS.length} pecahan
+                                      </span>
+                                      <span className="text-[9px] text-slate-400 shrink-0">~ = estimasi</span>
+                                    </div>
+                                    <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden">
+                                      <table className="w-full table-fixed text-left border-collapse">
+                                        <thead>
+                                          <tr className="border-b border-slate-100 bg-slate-50 text-[9px] font-bold text-slate-500 uppercase">
+                                            <th className="py-1.5 px-1.5 w-[18%]">Pecahan</th>
+                                            <th className="py-1.5 px-1 text-right w-[32%]">Jual / Keping</th>
+                                            <th className="py-1.5 px-1 text-right w-[32%]">Buyback</th>
+                                            <th className="py-1.5 px-1.5 text-right w-[18%]">Spread</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100 text-[10px]">
+                                          {DENOMINATIONS.map((w) => {
+                                            const exactSell = Number(savedDenoms[w]) || 0;
+                                            const isSellEstimated = !(exactSell > 0) && sell > 0;
+                                            const sellDenom = exactSell > 0 ? exactSell : isSellEstimated ? sell * w : 0;
+
+                                            const exactBb = Number(savedBbDenoms[w]) || 0;
+                                            const isBbEstimated = !(exactBb > 0) && buyback > 0;
+                                            const buybackDenom = exactBb > 0 ? exactBb : isBbEstimated ? buyback * w : 0;
+
+                                            const denomSpread =
+                                              sellDenom > 0 && buybackDenom > 0
+                                                ? `${isSellEstimated || isBbEstimated ? '~' : ''}${(((buybackDenom - sellDenom) / sellDenom) * 100).toFixed(1)}%`
+                                                : '-';
+
+                                            return (
+                                              <tr key={w}>
+                                                <td className="py-1.5 px-1.5 font-bold text-slate-700 whitespace-nowrap">{w} gr</td>
+                                                <td
+                                                  className={`py-1.5 px-1 text-right whitespace-nowrap tabular-nums ${
+                                                    sellDenom > 0
+                                                      ? isSellEstimated
+                                                        ? 'italic text-slate-500 font-medium'
+                                                        : 'font-semibold text-slate-900'
+                                                      : 'text-slate-400'
+                                                  }`}
+                                                >
+                                                  {sellDenom > 0 ? `${isSellEstimated ? '~' : ''}${displayRupiahShort(sellDenom, 3)}` : '-'}
+                                                </td>
+                                                <td
+                                                  className={`py-1.5 px-1 text-right whitespace-nowrap tabular-nums ${
+                                                    buybackDenom > 0
+                                                      ? isBbEstimated
+                                                        ? 'italic text-emerald-700/90 font-semibold'
+                                                        : 'font-bold text-emerald-700'
+                                                      : 'text-slate-400'
+                                                  }`}
+                                                >
+                                                  {buybackDenom > 0 ? `${isBbEstimated ? '~' : ''}${displayRupiahShort(buybackDenom, 3)}` : '-'}
+                                                </td>
+                                                <td
+                                                  className={`py-1.5 px-1.5 text-right text-[9px] whitespace-nowrap ${
+                                                    isSellEstimated || isBbEstimated ? 'italic text-slate-400' : 'font-medium text-slate-500'
+                                                  }`}
+                                                >
+                                                  {denomSpread}
+                                                </td>
+                                              </tr>
+                                            );
+                                          })}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </>
               )}
@@ -1828,6 +2291,169 @@ export default function App() {
             );
           })}
         </nav>
+
+        {/* MODAL EDIT HARGA & PECAHAN */}
+        {editingPriceBrand && (
+          <div className="fixed sm:absolute inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+            <form onSubmit={handleSavePriceModal} className="bg-white rounded-2xl p-5 w-full max-w-sm shadow-xl space-y-3.5 max-h-[88dvh] overflow-y-auto">
+              <div className="flex items-center justify-between">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: editingPriceBrand.color }} />
+                    <h3 className="text-sm font-bold text-slate-900 truncate">Edit Harga {editingPriceBrand.label}</h3>
+                  </div>
+                  {prices[editingPriceBrand.id]?.updated_at && (
+                    <p className="text-[10px] text-slate-400 mt-0.5 pl-4">
+                      Terakhir diperbarui: {formatDateTimeShort(prices[editingPriceBrand.id].updated_at)}
+                    </p>
+                  )}
+                </div>
+                <button type="button" onClick={() => setEditingPriceBrand(null)} className="p-1 rounded-full bg-slate-100 text-slate-500 shrink-0">
+                  <Icons.X size={16} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block">
+                  <span className="text-[11px] font-medium text-slate-500">Jual / gr (Rp)</span>
+                  <input
+                    type="number"
+                    value={editSellPrice}
+                    onChange={(e) => setEditSellPrice(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-medium text-slate-500">Buyback / gr (Rp)</span>
+                  <input
+                    type="number"
+                    value={editBuybackPrice}
+                    onChange={(e) => setEditBuybackPrice(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 text-xs font-bold bg-emerald-50/60 border border-emerald-200 rounded-xl text-emerald-900"
+                  />
+                </label>
+              </div>
+
+              {editingPriceBrand.is_serialized && (
+                <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold text-slate-700">Harga Jual per Keping (selain 1 gr)</p>
+                    <button
+                      type="button"
+                      onClick={handleResetDenomsToEstimate}
+                      className="text-[10px] font-bold text-amber-600 hover:underline"
+                    >
+                      Reset Est.
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {DENOMINATIONS.filter((w) => w !== 1).map((w) => {
+                      const val = editDenoms[w] ?? '';
+                      const src = editDenomSources[w] || 'empty';
+                      const badgeClass =
+                        src === 'api'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : src === 'manual'
+                            ? 'bg-amber-100 text-amber-700'
+                            : src === 'est'
+                              ? 'bg-slate-200 text-slate-600'
+                              : 'bg-slate-100 text-slate-400';
+                      const badgeText =
+                        src === 'api' ? 'API' : src === 'manual' ? 'Edit' : src === 'est' ? 'Est.' : '-';
+
+                      return (
+                        <div key={w} className="bg-slate-50 border border-slate-200/80 rounded-lg p-1.5">
+                          <div className="flex items-center justify-between text-[9px] text-slate-500 mb-1">
+                            <span className="font-bold text-slate-700">{w} gr</span>
+                            <span className={`text-[8px] font-bold px-1 rounded ${badgeClass}`}>
+                              {badgeText}
+                            </span>
+                          </div>
+                          <input
+                            type="number"
+                            placeholder="Rp"
+                            value={val}
+                            onChange={(e) => {
+                              const rawStr = e.target.value;
+                              const parsed = parseFloat(rawStr);
+                              setEditDenoms((prev) => ({
+                                ...prev,
+                                [w]: rawStr === '' || Number.isNaN(parsed) ? '' : parsed,
+                              }));
+                              setEditDenomSources((prev) => ({
+                                ...prev,
+                                [w]: rawStr === '' || Number.isNaN(parsed) || parsed <= 0 ? 'empty' : 'manual',
+                              }));
+                            }}
+                            className="w-full px-1.5 py-1 text-[11px] font-semibold bg-white border border-slate-200 rounded"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-1.5 space-y-1.5">
+                    <p className="text-[11px] font-bold text-emerald-800">Buyback per Keping (opsional, selain 1 gr)</p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {DENOMINATIONS.filter((w) => w !== 1).map((w) => {
+                        const val = editBuybackDenoms[w] ?? '';
+                        const src = editBuybackDenomSources[w] || 'empty';
+                        const badgeClass =
+                          src === 'api'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : src === 'manual'
+                              ? 'bg-amber-100 text-amber-700'
+                              : src === 'est'
+                                ? 'bg-slate-200 text-slate-600'
+                                : 'bg-slate-100 text-slate-400';
+                        const badgeText =
+                          src === 'api' ? 'API' : src === 'manual' ? 'Edit' : src === 'est' ? 'Est.' : '-';
+
+                        return (
+                          <div key={`bb-${w}`} className="bg-emerald-50/40 border border-emerald-200/70 rounded-lg p-1.5">
+                            <div className="flex items-center justify-between text-[9px] text-slate-500 mb-1">
+                              <span className="font-bold text-slate-700">{w} gr</span>
+                              <span className={`text-[8px] font-bold px-1 rounded ${badgeClass}`}>
+                                {badgeText}
+                              </span>
+                            </div>
+                            <input
+                              type="number"
+                              placeholder="Rp"
+                              value={val}
+                              onChange={(e) => {
+                                const rawStr = e.target.value;
+                                const parsed = parseFloat(rawStr);
+                                setEditBuybackDenoms((prev) => ({
+                                  ...prev,
+                                  [w]: rawStr === '' || Number.isNaN(parsed) ? '' : parsed,
+                                }));
+                                setEditBuybackDenomSources((prev) => ({
+                                  ...prev,
+                                  [w]: rawStr === '' || Number.isNaN(parsed) || parsed <= 0 ? 'empty' : 'manual',
+                                }));
+                              }}
+                              className="w-full px-1.5 py-1 text-[11px] font-semibold bg-white border border-emerald-200 rounded"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button type="button" onClick={() => setEditingPriceBrand(null)} className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700">
+                  Batal
+                </button>
+                <button type="submit" disabled={savingPriceModal} className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white">
+                  {savingPriceModal ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {isModalOpen && (
           <div className="fixed sm:absolute inset-0 bg-slate-900/50 z-40 flex items-end justify-center">
@@ -1960,7 +2586,7 @@ export default function App() {
                         <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
                           {availableItemsForBrand.map((it) => {
                             const checked = selectedItemIds.includes(it.id);
-                            const currentBb = (Number(prices[it.brand_id]?.buyback_price) || 0) * (Number(it.weight_gram) || 0);
+                            const currentBb = getItemBuybackValue(it);
                             const estPL = Number(it.acquisition_cost) > 0 ? currentBb - Number(it.acquisition_cost) : null;
                             return (
                               <button
