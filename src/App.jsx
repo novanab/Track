@@ -43,6 +43,9 @@ const Icons = {
   Hash: (p) => <Icon {...p} path={<><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></>} />,
   Search: (p) => <Icon {...p} path={<><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/></>} />,
   User: (p) => <Icon {...p} path={<><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></>} />,
+  Eye: (p) => <Icon {...p} path={<><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></>} />,
+  EyeOff: (p) => <Icon {...p} path={<><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></>} />,
+  Download: (p) => <Icon {...p} path={<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></>} />,
 };
 
 // ==========================================
@@ -99,10 +102,18 @@ const formatDateIndo = (dateStr) => {
 
 const getTxTypeMeta = (typeId) => TX_TYPES.find((t) => t.id === typeId) || TX_TYPES[0];
 
+const csvEscape = (value) => {
+  const str = String(value ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+};
+
 // ==========================================
 // GRAFIK SVG SEDERHANA
 // ==========================================
-function SimpleTrendChart({ data }) {
+function SimpleTrendChart({ data, privacyMode }) {
   if (!data || data.length === 0) {
     return (
       <div className="h-32 flex items-center justify-center text-xs text-slate-400">
@@ -143,7 +154,7 @@ function SimpleTrendChart({ data }) {
           <g key={t}>
             <line x1={padL} x2={width - padR} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
             <text x={padL - 5} y={y + 3} textAnchor="end" fontSize="9" fill="#64748b">
-              {formatRupiahShort(maxVal * t)}
+              {privacyMode ? '•••' : formatRupiahShort(maxVal * t)}
             </text>
           </g>
         );
@@ -214,7 +225,7 @@ function AuthScreen({ onAuthSuccess }) {
   };
 
   return (
-    <div className="min-h-[100dvh] overflow-x-hidden bg-slate-200/70 flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] font-sans text-slate-900">
+    <div className="min-h-[100dvh] overflow-x-hidden bg-slate-200/70 flex items-center justify-center p-4 safe-top safe-bottom font-sans text-slate-900">
       <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-xl border border-slate-200/80 space-y-5">
         <div className="flex flex-col items-center text-center space-y-2">
           <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
@@ -302,6 +313,32 @@ export default function App() {
   const [dataLoading, setDataLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [syncingPrices, setSyncingPrices] = useState(false);
+
+  const [privacyMode, setPrivacyMode] = useState(() => {
+    try {
+      return localStorage.getItem('catat_emas_privacy') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('catat_emas_privacy', String(privacyMode));
+    } catch {
+      // Abaikan jika storage tidak tersedia
+    }
+  }, [privacyMode]);
+
+  const displayRupiah = useCallback(
+    (amount) => (privacyMode ? 'Rp••••••' : formatRupiah(amount)),
+    [privacyMode]
+  );
+
+  const displayRupiahShort = useCallback(
+    (amount) => (privacyMode ? '•••' : formatRupiahShort(amount)),
+    [privacyMode]
+  );
 
   const [activeTab, setActiveTab] = useState('beranda');
   const [owners, setOwners] = useState([]);
@@ -688,6 +725,64 @@ export default function App() {
         );
       });
   }, [transactions, goldItems, filterOwnerId, filterBrandId, filterType, searchQuery, getOwnerName, getBrandMeta]);
+
+  // ==========================================
+  // HANDLER EKSPOR CSV
+  // ==========================================
+  const handleExportCSV = () => {
+    if (filteredTransactions.length === 0) {
+      return showToast('Tidak ada data transaksi untuk diekspor.', 'error');
+    }
+
+    const headers = [
+      'Tanggal',
+      'Tipe',
+      'Brand',
+      'Pemilik',
+      'Berat (gr)',
+      'Harga/gr (Rp)',
+      'Total (Rp)',
+      'No. Seri',
+      'Catatan',
+    ];
+
+    const rows = filteredTransactions.map((tx) => {
+      const serials = goldItems
+        .filter((it) => it.in_tx_id === tx.id || it.out_tx_id === tx.id)
+        .map((it) => it.serial_number)
+        .filter(Boolean)
+        .join('; ');
+
+      return [
+        tx.tx_date,
+        getTxTypeMeta(tx.tx_type).label,
+        getBrandMeta(tx.brand_id).label,
+        getOwnerName(tx.owner_id),
+        Number(tx.weight_gram) || 0,
+        Math.round(Number(tx.unit_price) || 0),
+        Math.round(Number(tx.total_amount) || 0),
+        serials,
+        tx.notes || '',
+      ]
+        .map(csvEscape)
+        .join(',');
+    });
+
+    const csvContent = '\uFEFF' + [headers.map(csvEscape).join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const today = new Date().toISOString().split('T')[0];
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `catat-emas-transaksi-${today}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showToast(`${filteredTransactions.length} transaksi diekspor ke CSV.`);
+  };
 
   const getBulkBalanceForOwner = (brandId, ownerId) => {
     return transactions
@@ -1284,7 +1379,7 @@ export default function App() {
   );
 
   return (
-    <div className="h-[100dvh] w-full overflow-x-hidden overflow-y-hidden bg-slate-200/70 flex justify-center items-center sm:py-4 font-sans text-slate-900">
+    <div className="h-[100dvh] w-full overflow-hidden bg-slate-200/70 flex justify-center items-center sm:py-4 font-sans text-slate-900">
       <div className="w-full max-w-md h-full sm:max-h-[860px] bg-[#f8fafc] sm:rounded-[32px] sm:shadow-2xl sm:border sm:border-slate-300/70 flex flex-col relative overflow-hidden">
 
         {toast && (
@@ -1294,35 +1389,50 @@ export default function App() {
           </div>
         )}
 
-        <header className="bg-white border-b border-slate-200/80 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between shrink-0 z-20">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
-              <Icons.Coins className="text-amber-600" size={20} />
+        {/* TOP BAR TETAP (HEADER + FILTER PEMILIK) */}
+        <div className="shrink-0 bg-white border-b border-slate-200/80 z-20">
+          <header className="px-5 safe-top pb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+                <Icons.Coins className="text-amber-600" size={20} />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-base font-bold tracking-tight text-slate-900 leading-tight truncate">Catat Emas</h1>
+                <p className="text-[11px] text-slate-500 font-medium flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  Terhubung database
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h1 className="text-base font-bold tracking-tight text-slate-900 leading-tight truncate">Catat Emas</h1>
-              <p className="text-[11px] text-slate-500 font-medium flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                Terhubung database
-              </p>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPrivacyMode((prev) => !prev)}
+                title={privacyMode ? 'Tampilkan nominal' : 'Sembunyikan nominal'}
+                aria-label={privacyMode ? 'Tampilkan nominal' : 'Sembunyikan nominal'}
+                className={`p-2 rounded-lg transition ${privacyMode ? 'bg-amber-50 text-amber-700' : 'text-slate-500 hover:bg-slate-100'}`}
+              >
+                {privacyMode ? <Icons.EyeOff size={16} /> : <Icons.Eye size={16} />}
+              </button>
+              <button
+                onClick={handleLogout}
+                className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 shrink-0"
+              >
+                <Icons.LogOut size={13} />
+                <span>Keluar</span>
+              </button>
             </div>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 shrink-0"
-          >
-            <Icons.LogOut size={13} />
-            <span>Keluar</span>
-          </button>
-        </header>
+          </header>
 
-        {activeTab !== 'harga' && (
-          <div className="bg-white border-b border-slate-200/80 px-4 py-2 shrink-0 z-20">
-            <OwnerFilterBar />
-          </div>
-        )}
+          {activeTab !== 'harga' && (
+            <div className="border-t border-slate-100 px-4 py-2">
+              <OwnerFilterBar />
+            </div>
+          )}
+        </div>
 
-        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-28 space-y-4">
+        {/* KONTEN UTAMA SAJA YANG BOLEH SCROLL VERTIKAL */}
+        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain px-4 pt-4 pb-6 space-y-4">
           {dataLoading ? (
             <div className="py-20 text-center text-xs font-semibold text-slate-500">
               Memuat data dari Supabase...
@@ -1335,13 +1445,13 @@ export default function App() {
                     <p className="text-xs text-slate-400 font-medium mb-1">
                       Estimasi Nilai Buyback {filterOwnerId !== 'ALL' ? `(${getOwnerName(filterOwnerId)})` : '(Semua Pemilik)'}
                     </p>
-                    <div className="text-2xl font-bold tracking-tight mb-3">{formatRupiah(portfolioStats.liquidationValue)}</div>
+                    <div className="text-2xl font-bold tracking-tight mb-3">{displayRupiah(portfolioStats.liquidationValue)}</div>
                     <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                       <div>
                         <p className="text-[10px] text-slate-400 uppercase tracking-wider">Untung / Rugi (Murni Beli)</p>
                         <div className={`text-sm font-bold flex items-center gap-1 mt-0.5 ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
                           {isProfit ? <Icons.ArrowUpRight size={15} /> : <Icons.ArrowDownRight size={15} />}
-                          <span>{formatRupiah(Math.abs(portfolioStats.unrealizedPL))}</span>
+                          <span>{displayRupiah(Math.abs(portfolioStats.unrealizedPL))}</span>
                         </div>
                       </div>
                       <div className={`px-2.5 py-1 rounded-full text-xs font-bold ${isProfit ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
@@ -1363,7 +1473,7 @@ export default function App() {
                     <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 shadow-sm min-w-0">
                       <p className="text-[11px] text-slate-500 font-medium">Harga Beli Rata-Rata</p>
                       <p className="text-base font-bold text-slate-900 mt-1.5 truncate">
-                        {formatRupiah(portfolioStats.avgBuyPrice)}<span className="text-[10px] font-medium text-slate-500">/gr</span>
+                        {displayRupiah(portfolioStats.avgBuyPrice)}<span className="text-[10px] font-medium text-slate-500">/gr</span>
                       </p>
                     </div>
                   </div>
@@ -1379,7 +1489,7 @@ export default function App() {
                         <span className="flex items-center gap-1 text-emerald-700"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Buyback</span>
                       </div>
                     </div>
-                    <SimpleTrendChart data={trendData} />
+                    <SimpleTrendChart data={trendData} privacyMode={privacyMode} />
                   </div>
 
                   <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
@@ -1408,12 +1518,12 @@ export default function App() {
                                     )}
                                   </p>
                                   <p className="text-[11px] text-slate-500 truncate">
-                                    {formatGram(item.weight)} gr • Buyback {formatRupiahShort(item.buybackPrice)}/gr
+                                    {formatGram(item.weight)} gr • Buyback {displayRupiahShort(item.buybackPrice)}/gr
                                   </p>
                                 </div>
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
-                                <p className="text-xs font-bold text-slate-900">{formatRupiah(item.value)}</p>
+                                <p className="text-xs font-bold text-slate-900">{displayRupiah(item.value)}</p>
                                 {item.is_serialized && (
                                   isExpanded ? <Icons.ChevronUp size={14} className="text-slate-400" /> : <Icons.ChevronDown size={14} className="text-slate-400" />
                                 )}
@@ -1455,9 +1565,18 @@ export default function App() {
 
               {activeTab === 'riwayat' && (
                 <>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">Jurnal Transaksi</h2>
-                    <p className="text-xs text-slate-500">Menampilkan {filteredTransactions.length} dari {transactions.length} catatan</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">Jurnal Transaksi</h2>
+                      <p className="text-xs text-slate-500">Menampilkan {filteredTransactions.length} dari {transactions.length} catatan</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleExportCSV}
+                      className="px-3 py-1.5 rounded-full text-[11px] font-bold bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 shadow-sm flex items-center gap-1.5 shrink-0"
+                    >
+                      <Icons.Download size={13} /> Ekspor CSV
+                    </button>
                   </div>
 
                   <div className="relative">
@@ -1523,7 +1642,7 @@ export default function App() {
                               </div>
                               <div className="text-right shrink-0">
                                 <p className={`text-sm font-bold ${isPos ? 'text-slate-900' : 'text-rose-600'}`}>{isPos ? '+' : '-'}{formatGram(tx.weight_gram)} gr</p>
-                                <p className="text-[11px] font-semibold text-slate-500">{Number(tx.total_amount) > 0 ? formatRupiah(tx.total_amount) : 'Tanpa nominal'}</p>
+                                <p className="text-[11px] font-semibold text-slate-500">{Number(tx.total_amount) > 0 ? displayRupiah(tx.total_amount) : 'Tanpa nominal'}</p>
                               </div>
                             </div>
 
@@ -1539,7 +1658,7 @@ export default function App() {
 
                             <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-slate-100">
                               <p className="text-[11px] text-slate-500 truncate max-w-[72%] flex items-center gap-1">
-                                {tx.notes ? <><Icons.FileText size={11} /> {tx.notes}</> : Number(tx.unit_price) > 0 ? `${formatRupiah(tx.unit_price)}/gr` : '-'}
+                                {tx.notes ? <><Icons.FileText size={11} /> {tx.notes}</> : Number(tx.unit_price) > 0 ? `${displayRupiah(tx.unit_price)}/gr` : '-'}
                               </p>
                               <div className="flex items-center gap-1">
                                 <button onClick={() => openEditModal(tx)} className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100">
@@ -1585,8 +1704,8 @@ export default function App() {
                       </div>
                       <div>
                         <p className="text-[11px] text-slate-500">Estimasi Zakat (2,5%)</p>
-                        <p className="text-sm font-bold text-slate-900 mt-0.5">{portfolioStats.meetsNisab && portfolioStats.meetsHaul ? formatRupiah(portfolioStats.estimatedZakat) : 'Rp 0'}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">Nilai penuh: {formatRupiahShort(portfolioStats.estimatedZakat)}</p>
+                        <p className="text-sm font-bold text-slate-900 mt-0.5">{portfolioStats.meetsNisab && portfolioStats.meetsHaul ? displayRupiah(portfolioStats.estimatedZakat) : (privacyMode ? 'Rp••••••' : 'Rp 0')}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">Nilai penuh: {displayRupiahShort(portfolioStats.estimatedZakat)}</p>
                       </div>
                     </div>
                   </div>
@@ -1646,7 +1765,7 @@ export default function App() {
                               onChange={(e) => handlePriceChange(b.id, 'sell_price', e.target.value)}
                               className="w-full px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
                             />
-                            <p className="text-[10px] text-slate-400 mt-1">{formatRupiah(prices[b.id]?.sell_price ?? 0)}</p>
+                            <p className="text-[10px] text-slate-400 mt-1">{displayRupiah(prices[b.id]?.sell_price ?? 0)}</p>
                           </div>
                           <div>
                             <label className="text-[11px] font-medium text-slate-500 block mb-1">Harga Buyback (Rp/gr)</label>
@@ -1656,7 +1775,7 @@ export default function App() {
                               onChange={(e) => handlePriceChange(b.id, 'buyback_price', e.target.value)}
                               className="w-full px-3 py-2 text-xs font-bold bg-emerald-50/50 border border-emerald-200 rounded-xl text-emerald-900"
                             />
-                            <p className="text-[10px] text-emerald-700/80 mt-1">{formatRupiah(prices[b.id]?.buyback_price ?? 0)}</p>
+                            <p className="text-[10px] text-emerald-700/80 mt-1">{displayRupiah(prices[b.id]?.buyback_price ?? 0)}</p>
                           </div>
                         </div>
                         <button
@@ -1675,7 +1794,8 @@ export default function App() {
           )}
         </main>
 
-        <nav className="shrink-0 bg-white border-t border-slate-200 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] flex items-center justify-around z-20">
+        {/* BOTTOM NAV TETAP */}
+        <nav className="shrink-0 bg-white border-t border-slate-200 px-3 pt-2 safe-bottom flex items-center justify-around z-20">
           {[
             { id: 'beranda', label: 'Beranda', icon: Icons.Home },
             { id: 'riwayat', label: 'Riwayat', icon: Icons.History },
@@ -1690,7 +1810,7 @@ export default function App() {
             );
           })}
 
-          <button onClick={() => { resetForm(); setIsModalOpen(true); }} className="-mt-7 w-14 h-14 rounded-full bg-slate-900 text-white shadow-lg flex items-center justify-center border-4 border-[#f8fafc] active:scale-95 transition-transform">
+          <button onClick={() => { resetForm(); setIsModalOpen(true); }} className="-mt-6 w-14 h-14 rounded-full bg-slate-900 text-white shadow-lg flex items-center justify-center border-4 border-[#f8fafc] active:scale-95 transition-transform shrink-0">
             <Icons.Plus size={24} />
           </button>
 
@@ -1711,7 +1831,7 @@ export default function App() {
 
         {isModalOpen && (
           <div className="fixed sm:absolute inset-0 bg-slate-900/50 z-40 flex items-end justify-center">
-            <div className="bg-white w-full max-w-md rounded-t-3xl p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[92dvh] overflow-y-auto shadow-2xl">
+            <div className="bg-white w-full max-w-md rounded-t-3xl p-5 safe-top safe-bottom max-h-[92dvh] overflow-y-auto shadow-2xl">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-bold text-slate-900">Catat Transaksi Emas</h2>
                 <button onClick={() => setIsModalOpen(false)} className="p-1.5 rounded-full bg-slate-100 text-slate-500">
@@ -1852,14 +1972,14 @@ export default function App() {
                                 <div>
                                   <p className="text-xs font-mono font-bold">{it.serial_number || 'Tanpa No. Seri'}</p>
                                   <p className="text-[10px] text-slate-500">
-                                    {formatDateIndo(it.acquired_date)} • {Number(it.acquisition_cost) > 0 ? `Modal ${formatRupiahShort(it.acquisition_cost)}` : 'Hadiah'}
+                                    {formatDateIndo(it.acquired_date)} • {Number(it.acquisition_cost) > 0 ? `Modal ${displayRupiahShort(it.acquisition_cost)}` : 'Hadiah'}
                                   </p>
                                 </div>
                                 <div className="text-right">
                                   <p className="text-xs font-bold">{formatGram(it.weight_gram)} gr</p>
                                   {estPL !== null && (
                                     <p className={`text-[10px] font-semibold ${estPL >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                                      {estPL >= 0 ? '+' : ''}{formatRupiahShort(estPL)}
+                                      {estPL >= 0 ? '+' : ''}{displayRupiahShort(estPL)}
                                     </p>
                                   )}
                                 </div>
