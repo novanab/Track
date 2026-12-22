@@ -214,7 +214,7 @@ function AuthScreen({ onAuthSuccess }) {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-slate-200/70 flex items-center justify-center p-4 font-sans text-slate-900">
+    <div className="min-h-[100dvh] overflow-x-hidden bg-slate-200/70 flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] font-sans text-slate-900">
       <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-xl border border-slate-200/80 space-y-5">
         <div className="flex flex-col items-center text-center space-y-2">
           <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
@@ -1235,7 +1235,7 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-[100dvh] bg-slate-200/70 flex items-center justify-center text-sm font-semibold text-slate-600">
+      <div className="min-h-[100dvh] overflow-x-hidden bg-slate-200/70 flex items-center justify-center text-sm font-semibold text-slate-600">
         Memeriksa sesi...
       </div>
     );
@@ -1248,7 +1248,7 @@ export default function App() {
   const isProfit = portfolioStats.unrealizedPL >= 0;
 
   const OwnerFilterBar = () => (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1.5 min-w-0">
       <div className="flex items-center gap-1.5 overflow-x-auto flex-1 min-w-0">
         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-0.5 flex items-center gap-1">
           <Icons.User size={11} /> Pemilik:
@@ -1284,32 +1284,32 @@ export default function App() {
   );
 
   return (
-    <div className="h-[100dvh] overflow-hidden bg-slate-200/70 flex justify-center items-center sm:py-4 font-sans text-slate-900">
+    <div className="h-[100dvh] w-full overflow-x-hidden overflow-y-hidden bg-slate-200/70 flex justify-center items-center sm:py-4 font-sans text-slate-900">
       <div className="w-full max-w-md h-full sm:max-h-[860px] bg-[#f8fafc] sm:rounded-[32px] sm:shadow-2xl sm:border sm:border-slate-300/70 flex flex-col relative overflow-hidden">
 
         {toast && (
-          <div className={`fixed sm:absolute top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-full text-xs font-medium shadow-lg flex items-center gap-2 max-w-[90%] ${toast.tone === 'error' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'}`}>
+          <div className={`fixed sm:absolute top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-full text-xs font-medium shadow-lg flex items-center gap-2 max-w-[90%] ${toast.tone === 'error' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'}`}>
             {toast.tone === 'error' ? <Icons.AlertCircle size={14} className="shrink-0" /> : <Icons.CheckCircle size={14} className="text-emerald-400 shrink-0" />}
-            <span>{toast.message}</span>
+            <span className="truncate">{toast.message}</span>
           </div>
         )}
 
-        <header className="bg-white border-b border-slate-200/80 px-5 pt-4 pb-3 flex items-center justify-between shrink-0 z-20">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+        <header className="bg-white border-b border-slate-200/80 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between shrink-0 z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
               <Icons.Coins className="text-amber-600" size={20} />
             </div>
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-slate-900 leading-tight">Catat Emas</h1>
+            <div className="min-w-0">
+              <h1 className="text-base font-bold tracking-tight text-slate-900 leading-tight truncate">Catat Emas</h1>
               <p className="text-[11px] text-slate-500 font-medium flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
                 Terhubung database
               </p>
             </div>
           </div>
           <button
             onClick={handleLogout}
-            className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-rose-50"
+            className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 shrink-0"
           >
             <Icons.LogOut size={13} />
             <span>Keluar</span>
@@ -1322,7 +1322,7 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-28 space-y-4">
+        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-28 space-y-4">
           {dataLoading ? (
             <div className="py-20 text-center text-xs font-semibold text-slate-500">
               Memuat data dari Supabase...
@@ -1351,7 +1351,7 @@ export default function App() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 shadow-sm">
+                    <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 shadow-sm min-w-0">
                       <p className="text-[11px] text-slate-500 font-medium">Total Berat Bersih</p>
                       <p className="text-xl font-bold text-slate-900 mt-1">
                         {formatGram(portfolioStats.netWeight)} <span className="text-xs font-semibold text-slate-500">gr</span>
@@ -1360,9 +1360,9 @@ export default function App() {
                         <p className="text-[10px] text-amber-600 font-medium mt-0.5">Termasuk {formatGram(portfolioStats.giftWeight)} gr hadiah</p>
                       )}
                     </div>
-                    <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 shadow-sm">
+                    <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 shadow-sm min-w-0">
                       <p className="text-[11px] text-slate-500 font-medium">Harga Beli Rata-Rata</p>
-                      <p className="text-base font-bold text-slate-900 mt-1.5">
+                      <p className="text-base font-bold text-slate-900 mt-1.5 truncate">
                         {formatRupiah(portfolioStats.avgBuyPrice)}<span className="text-[10px] font-medium text-slate-500">/gr</span>
                       </p>
                     </div>
@@ -1374,7 +1374,7 @@ export default function App() {
                         <h2 className="text-sm font-bold text-slate-900">Tren Portofolio</h2>
                         <p className="text-[11px] text-slate-500">Modal disetor vs nilai buyback</p>
                       </div>
-                      <div className="flex items-center gap-3 text-[10px] font-medium">
+                      <div className="flex items-center gap-3 text-[10px] font-medium shrink-0">
                         <span className="flex items-center gap-1 text-slate-600"><span className="w-2 h-2 rounded-full bg-slate-400" /> Modal</span>
                         <span className="flex items-center gap-1 text-emerald-700"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Buyback</span>
                       </div>
@@ -1394,25 +1394,25 @@ export default function App() {
                           <div key={item.id} className="border-b border-slate-100 last:border-0 pb-2 last:pb-0">
                             <div
                               onClick={() => item.is_serialized && setExpandedBrand(isExpanded ? null : item.id)}
-                              className={`flex items-center justify-between py-1.5 ${item.is_serialized ? 'cursor-pointer active:opacity-75' : ''}`}
+                              className={`flex items-center justify-between gap-2 py-1.5 ${item.is_serialized ? 'cursor-pointer active:opacity-75' : ''}`}
                             >
-                              <div className="flex items-center gap-2.5">
-                                <span className="w-2.5 h-8 rounded-full" style={{ backgroundColor: item.color }} />
-                                <div>
-                                  <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                                    {item.label}
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-2.5 h-8 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                                    <span className="truncate">{item.label}</span>
                                     {item.is_serialized && (
-                                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
                                         {item.pieceCount} keping
                                       </span>
                                     )}
                                   </p>
-                                  <p className="text-[11px] text-slate-500">
+                                  <p className="text-[11px] text-slate-500 truncate">
                                     {formatGram(item.weight)} gr • Buyback {formatRupiahShort(item.buybackPrice)}/gr
                                   </p>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 shrink-0">
                                 <p className="text-xs font-bold text-slate-900">{formatRupiah(item.value)}</p>
                                 {item.is_serialized && (
                                   isExpanded ? <Icons.ChevronUp size={14} className="text-slate-400" /> : <Icons.ChevronDown size={14} className="text-slate-400" />
@@ -1511,7 +1511,7 @@ export default function App() {
                         return (
                           <div key={tx.id} className="bg-white border border-slate-200/80 rounded-2xl p-3.5 shadow-sm">
                             <div className="flex items-start justify-between gap-2">
-                              <div>
+                              <div className="min-w-0">
                                 <div className="flex items-center flex-wrap gap-1.5">
                                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${typeMeta.badge}`}>{typeMeta.label}</span>
                                   <span className="text-xs font-bold text-slate-900">{brandMeta.label}</span>
@@ -1711,7 +1711,7 @@ export default function App() {
 
         {isModalOpen && (
           <div className="fixed sm:absolute inset-0 bg-slate-900/50 z-40 flex items-end justify-center">
-            <div className="bg-white w-full max-w-md rounded-t-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[92dvh] overflow-y-auto shadow-2xl">
+            <div className="bg-white w-full max-w-md rounded-t-3xl p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[92dvh] overflow-y-auto shadow-2xl">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-base font-bold text-slate-900">Catat Transaksi Emas</h2>
                 <button onClick={() => setIsModalOpen(false)} className="p-1.5 rounded-full bg-slate-100 text-slate-500">
@@ -2260,4 +2260,3 @@ export default function App() {
     </div>
   );
 }
-
